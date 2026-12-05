@@ -15,7 +15,12 @@
   },
   "dotrino": {
     "kind": "app",
-    "platforms": ["pwa", "ios", "android"]
+    "platforms": [
+      "pwa",
+      "ios",
+      "android"
+    ],
+    "site": "notes"
   },
   "dependencies": {
     "@dotrino/compat": "0.5.1",
