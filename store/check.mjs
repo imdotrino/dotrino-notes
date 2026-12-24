@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 // Límite por tipo de campo (caracteres), tal como lo cuentan las consolas.
+/** @type {Record<string, number>} */
 const LIMITS = {
   'play.short': 80,
   'play.full': 4000,

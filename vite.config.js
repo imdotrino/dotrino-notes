@@ -11,13 +11,17 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 // <meta name="commit"> con el hash del commit del build (CONVENCIONES §3).
 // En desarrollo vale «dev»; un build sin commit que nombrar se para, porque publicaría
 // una versión que no se puede rastrear.
+/**
+ * @param {'build' | 'serve'} command
+ * @returns {import('vite').Plugin}
+ */
 function commitMeta (command) {
   let hash = 'dev'
   if (command === 'build') {
     try {
       hash = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim()
     } catch (e) {
-      throw new Error(`commit-meta: cannot read the commit hash (${e.message})`)
+      throw new Error(`commit-meta: cannot read the commit hash (${e instanceof Error ? e.message : String(e)})`)
     }
   }
   return {

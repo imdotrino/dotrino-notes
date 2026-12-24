@@ -17,6 +17,7 @@
     "baseUrl": ".",
     "noEmit": true,
     "types": [
+      "node",
       "vite/client",
       "vite-plugin-pwa/client"
     ],
@@ -30,7 +31,10 @@
     "src/**/*.js",
     "src/**/*.mjs",
     "src/**/*.d.ts",
-    "src/**/*.vue"
+    "src/**/*.vue",
+    "scripts/**/*.mjs",
+    "store/**/*.mjs",
+    "vite.config.js"
   ],
   "exclude": [
     "node_modules",

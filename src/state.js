@@ -133,6 +133,7 @@ export async function syncNow () {
 
 // ---------- el editor ----------
 
+/** Abre una nota en blanco. No llega al almacén hasta que se escribe algo. */
 export function newNote () {
   state.editor = { key: crypto.randomUUID(), id: null, body: '', pinned: false, created: Date.now(), dirty: false }
   state.drawer = false

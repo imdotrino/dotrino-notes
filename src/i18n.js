@@ -2,6 +2,7 @@
 // <dotrino-topbar> (clave común 'dotrino.lang'); aquí solo se sigue su evento.
 import { ref } from 'vue'
 
+/** Los textos por idioma. También salen de aquí los de las apps nativas (scripts/native-i18n.mjs). */
 export const messages = {
   es: {
     boot: { loading: 'Abriendo tus notas…', retry: 'Reintentar' },

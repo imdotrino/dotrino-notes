@@ -42,14 +42,16 @@ Pilares: `@dotrino/identity`, `@dotrino/store`, `@dotrino/topbar`, `@dotrino/the
 ```sh
 npm install
 npm run dev          # https://localhost:3160 (HTTPS autofirmado: los iframes del ecosistema lo piden)
-npm test             # funciones puras
-npm run type-check   # vue-tsc estricto
+npm test             # funciones puras, y que los textos nativos estén al día
+npm run type-check   # vue-tsc estricto: src/, scripts/, store/ y vite.config.js
 npm run build        # → dist/
 ```
 
 ## Deploy
 
-Push a `main` → GitHub Actions construye y publica `dist/` en Pages (`notes.dotrino.com`).
+Push a `main` → la forja del ecosistema (`dotrino-forge`) corre `type-check` y `build`, y publica
+`dist/` en `notes.dotrino.com`. Este repo no lleva workflow: qué sitio es lo dice `dotrino.site`
+en `package.json`.
 
 Licencia MIT.
 
