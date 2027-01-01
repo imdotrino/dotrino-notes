@@ -12,7 +12,7 @@ import { errorText } from './i18n.js'
 
 /**
  * @typedef {object} Editor
- * @property {string} key           estable mientras la nota está abierta (el id nace al guardar)
+ * @property {string} key           el id con que se guarda; estable mientras la nota está abierta
  * @property {string | null} id      null = nota nueva todavía sin guardar
  * @property {string} body
  * @property {boolean} pinned
@@ -133,8 +133,12 @@ export async function syncNow () {
 
 // ---------- el editor ----------
 
-/** Abre una nota en blanco. No llega al almacén hasta que se escribe algo. */
-export function newNote () {
+/**
+ * Abre una nota en blanco. No llega al almacén hasta que se escribe algo. Antes se guarda la que
+ * estaba abierta; si no se puede, se queda en pantalla: cambiarla perdería lo recién escrito.
+ */
+export async function newNote () {
+  try { await flush() } catch (e) { reportSaveError(e); return }
   state.editor = { key: crypto.randomUUID(), id: null, body: '', pinned: false, created: Date.now(), dirty: false }
   state.drawer = false
 }
@@ -142,7 +146,9 @@ export function newNote () {
 /** @param {Note} note */
 export async function openNote (note) {
   await flush()
-  state.editor = editorFor(note)
+  // La fila trae la nota de antes de guardar: si es la que estaba abierta, su texto ya es viejo.
+  const current = state.notes.find((n) => n.id === note.id)
+  if (current) state.editor = editorFor(current)
   state.drawer = false
 }
 
@@ -201,7 +207,9 @@ export async function flush () {
   if (!ed.id && !ed.body.trim()) { ed.dirty = false; return }
   saving = (async () => {
     const body = ed.body
-    const note = await saveNote({ id: ed.id || undefined, body, pinned: ed.pinned, created: ed.created })
+    // `key` es el id también la primera vez: si la respuesta del almacén no llega pero sí
+    // escribió, el reintento cae en la misma entrada y no crea otra nota.
+    const note = await saveNote({ id: ed.key, body, pinned: ed.pinned, created: ed.created })
     ed.id = note.id
     // Si se siguió escribiendo mientras se guardaba, sigue sucia.
     ed.dirty = ed.body !== body
