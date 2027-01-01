@@ -65,6 +65,43 @@ export async function saveNote (draft) {
   return note
 }
 
+/**
+ * Lleva al almacén un borrador que quedó de antes. No escribe si la nota se borró, si el almacén
+ * tiene una versión posterior a lo escrito o si ya tiene lo mismo. La entrada lleva como `ts` la
+ * hora en que se escribió, no la de ahora: lo que otro aparato escribió después sigue ganando.
+ * @param {import('./drafts.js').Draft} draft
+ * @returns {Promise<void>} resuelve cuando el borrador ya no hace falta; lanza si hay que conservarlo
+ */
+export async function recoverDraft (draft) {
+  const store = await getStore()
+  const stored = (await store.listThread(NOTES)).map(toNote).find((n) => n.id === draft.id)
+  if (stored) {
+    if (stored.body === draft.body && stored.pinned === draft.pinned) return
+    if (stored.ts > draft.at) return
+  } else {
+    if (await wasDeleted(store, draft.id)) return
+    if (!draft.body.trim()) return
+  }
+  const problem = validateNote(draft)
+  if (problem) throw codeError(problem, `invalid draft: ${problem}`)
+  const ts = Math.max(draft.at, (stored?.ts || 0) + 1)
+  const note = { id: draft.id, body: draft.body, pinned: !!draft.pinned, created: draft.created || ts, ts }
+  // `merge` y no `appendMessage`: este último quita la lápida y reviviría una nota borrada.
+  await store.importThreads({ [NOTES]: [note] }, 'merge')
+}
+
+/**
+ * ¿La nota tiene lápida? El cliente del almacén no lo expone; es la petición que usa su
+ * respaldo en la bóveda.
+ * @param {import('@dotrino/store').Store} store
+ * @param {string} id
+ */
+async function wasDeleted (store, id) {
+  const raw = /** @type {{ _call: (method: string, params: object) => Promise<{ indexes: Record<string, { tombs: [string, number, number][] }> }> }} */ (/** @type {unknown} */ (store))
+  const { indexes } = await raw._call('getThreadIndexes', { keys: [NOTES] })
+  return !!indexes[NOTES]?.tombs.some(([gone]) => gone === id)
+}
+
 /** @param {string} id */
 export async function removeNote (id) {
   const store = await getStore()

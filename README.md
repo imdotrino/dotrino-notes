@@ -28,6 +28,14 @@ ella (cifrado con la llave de la cuenta) y los otros aparatos de la cuenta lo ba
 fuerza `store.vaultSync()` ahora. Entre dos versiones de la misma nota gana la de `ts` más alto;
 si la nota abierta tiene cambios sin guardar, se conservan. Borrar deja lápida.
 
+**El borrador.** Al cerrar o recargar, el almacén (un iframe) puede no llegar a escribir. Por eso
+cada pulsación deja una copia en el `localStorage` de la app (`notes.draft.<cuenta>.<nota>`, sin
+cifrar, igual que en el IndexedDB del almacén) y se quita cuando el almacén confirma. Si no llegó,
+se recupera al abrir (`src/lib/drafts.js`, `recoverDraft` en `src/lib/repo.js`): no revive una nota
+borrada, no pisa una versión posterior y no se lee desde otra cuenta. También se quita al
+borrar la nota, al quitar la cuenta de este aparato y al expulsar el aparato; si la app estaba
+cerrada, al volver a abrirla. Mientras no se vuelva a abrir, el borrador se queda en el aparato.
+
 El indicador: **verde** = todo está en la bóveda y no queda nada por subir; **amarillo** = algo
 queda solo en este aparato (pendiente, sin bóveda enlazada o con error).
 
@@ -45,6 +53,9 @@ npm run dev          # https://localhost:3160 (HTTPS autofirmado: los iframes de
 npm test             # funciones puras, y que los textos nativos estén al día
 npm run type-check   # vue-tsc estricto: src/, scripts/, store/ y vite.config.js
 npm run build        # → dist/
+# En un navegador sin ventana y sin red, sobre dist/ (piden la carpeta del paquete playwright):
+node test/e2e/unload.e2e.mjs <playwright>   # irse al instante no pierde ni duplica notas
+node test/e2e/forget.e2e.mjs <playwright>   # el borrador se va con la cuenta, el acceso o la nota
 ```
 
 ## Deploy

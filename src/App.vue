@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import '@dotrino/topbar'
 import { useBackLayer } from '@dotrino/nav/vue'
 import { lang, setLang, t, errorText } from './i18n.js'
-import { state, boot, flush } from './state.js'
+import { state, boot, flush, forgetDrafts, accountIsHere } from './state.js'
 import { getIdentity } from './services/identity.js'
 import { getReputation } from './services/reputation.js'
 import { getStore } from './services/store.js'
@@ -31,9 +31,16 @@ function mountedTopbar () {
   return topbar.value
 }
 
-// Lo escrito y aún no guardado se guarda al irse de la pestaña.
-function onHide () {
+// Lo escrito y aún no guardado se guarda al irse de la pestaña. Al volver se mira si la cuenta
+// sigue aquí: pudo borrarse en otra página.
+function onVisibility () {
   if (document.visibilityState === 'hidden') flushNow()
+  else leaveIfRemoved().catch((e) => console.error('[notes] account check:', e))
+}
+async function leaveIfRemoved () {
+  if (await accountIsHere()) return
+  forgetDrafts()
+  location.reload()
 }
 function flushNow () {
   flush().catch((e) => console.error('[notes] flush on hide:', e))
@@ -41,14 +48,18 @@ function flushNow () {
 
 onMounted(() => {
   boot()
-  document.addEventListener('visibilitychange', onHide)
+  document.addEventListener('visibilitychange', onVisibility)
   addEventListener('pagehide', flushNow)
   // Identidad del topbar (§6.1), después del primer pintado.
   getIdentity().then(async (id) => {
     const tb = mountedTopbar()
     tb.identity = id
     // Si la cuenta de este navegador se borra, lo que hay en pantalla ya no existe: se recarga.
-    id.onVault?.((e) => { if (e?.phase === 'account-removed') location.reload() })
+    id.onVault?.((e) => {
+      // Cuenta borrada o aparato expulsado: sus borradores no se quedan ni vuelven al almacén.
+      if (e?.phase === 'account-removed' || e?.phase === 'revoked') forgetDrafts()
+      if (e?.phase === 'account-removed') location.reload()
+    })
     tb.reputation = await getReputation()
   }).catch((e) => console.error('[notes] topbar identity:', e))
   // El estado del respaldo, también en el botón de perfil.
@@ -57,7 +68,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('visibilitychange', onHide)
+  document.removeEventListener('visibilitychange', onVisibility)
   removeEventListener('pagehide', flushNow)
 })
 </script>

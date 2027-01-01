@@ -1,8 +1,10 @@
 // Estado compartido de la interfaz. Los pilares (identidad, almacén) NO viven aquí: un Proxy
 // reactivo de Vue rompe el postMessage de los iframes. Aquí solo hay datos planos.
 import { reactive } from 'vue'
+import { getIdentity } from './services/identity.js'
 import { getStore } from './services/store.js'
-import { listNotes, saveNote, removeNote, isNotesThread } from './lib/repo.js'
+import { listNotes, saveNote, removeNote, recoverDraft, isNotesThread } from './lib/repo.js'
+import { keepDraft, listDrafts, dropDraft, dropSavedDraft, dropAllDrafts, dropDraftsExcept } from './lib/drafts.js'
 import { mergeOpen, sortNotes } from './lib/notes.js'
 import { errorText } from './i18n.js'
 
@@ -74,6 +76,9 @@ export async function boot () {
   try {
     const store = await getStore()
     watchBackup(store)
+    profile = store.profileId || ''
+    await accountIsHere()
+    if (!state.editor) await recoverDrafts()
     state.notes = await listNotes()
     // Se abre la primera nota del panel; sin notas, el editor enseña cómo empezar.
     if (!state.editor) openFirst()
@@ -83,6 +88,56 @@ export async function boot () {
   } finally {
     state.booting = false
   }
+}
+
+/** La cuenta a la que está atado el almacén: sus borradores, y solo los suyos. */
+let profile = ''
+
+/** Lo escrito que no llegó al almacén la vez anterior. */
+async function recoverDrafts () {
+  for (const draft of listDrafts(profile)) {
+    try {
+      await recoverDraft(draft)
+    } catch (e) {
+      if (/** @type {{ code?: unknown }} */ (e)?.code !== 'note-too-long') throw e
+      // No cabe en el almacén: se enseña en el editor para que se pueda acortar.
+      const stored = (await listNotes()).some((n) => n.id === draft.id)
+      state.editor = { key: draft.id, id: stored ? draft.id : null, body: draft.body, pinned: draft.pinned, created: draft.created, dirty: true }
+      reportSaveError(e)
+      continue
+    }
+    dropSavedDraft(profile, draft)
+  }
+}
+
+/** Deja el borrador de la nota abierta, ya mismo: el aviso de salida puede no llegar. */
+function keepOpenDraft () {
+  const ed = state.editor
+  if (!ed) return
+  try {
+    keepDraft(profile, { id: ed.key, body: ed.body, pinned: ed.pinned, created: ed.created, at: Date.now() })
+  } catch (e) {
+    reportSaveError(e)
+  }
+}
+
+/**
+ * ¿La cuenta abierta sigue en este aparato? De paso quita los borradores de las que ya no están:
+ * borrar una cuenta en profile.dotrino.com no avisa a las apps, abiertas o cerradas.
+ * @returns {Promise<boolean>}
+ */
+export async function accountIsHere () {
+  const identity = await getIdentity()
+  const ids = (await identity.listProfiles()).map((p) => p.id)
+  dropDraftsExcept(ids)
+  return !profile || ids.includes(profile)
+}
+
+/** La cuenta ya no está en este aparato: lo que se escribía tampoco se guarda al salir. */
+export function forgetDrafts () {
+  if (timer) { clearTimeout(timer); timer = null }
+  state.editor = null
+  dropAllDrafts(profile)
 }
 
 let watching = false
@@ -172,6 +227,7 @@ export function editBody (body) {
   if (!state.editor) return
   state.editor.body = body
   state.editor.dirty = true
+  keepOpenDraft()
   if (timer) clearTimeout(timer)
   timer = setTimeout(() => { flush().catch(reportSaveError) }, AUTOSAVE_MS)
 }
@@ -185,6 +241,7 @@ export async function togglePin (id) {
   if (ed && ed.id === id) {
     ed.pinned = !ed.pinned
     ed.dirty = true
+    keepOpenDraft()
     await flush()
     return
   }
@@ -204,15 +261,17 @@ export async function flush () {
   const ed = state.editor
   if (!ed || !ed.dirty) return
   // Una nota nueva que se queda vacía no existe todavía: no se guarda nada.
-  if (!ed.id && !ed.body.trim()) { ed.dirty = false; return }
+  if (!ed.id && !ed.body.trim()) { ed.dirty = false; dropDraft(profile, ed.key); return }
   saving = (async () => {
     const body = ed.body
+    const pinned = ed.pinned
     // `key` es el id también la primera vez: si la respuesta del almacén no llega pero sí
     // escribió, el reintento cae en la misma entrada y no crea otra nota.
-    const note = await saveNote({ id: ed.key, body, pinned: ed.pinned, created: ed.created })
+    const note = await saveNote({ id: ed.key, body, pinned, created: ed.created })
+    dropSavedDraft(profile, note)
     ed.id = note.id
     // Si se siguió escribiendo mientras se guardaba, sigue sucia.
-    ed.dirty = ed.body !== body
+    ed.dirty = ed.body !== body || ed.pinned !== pinned
     const i = state.notes.findIndex((n) => n.id === note.id)
     if (i >= 0) state.notes[i] = { ...note, body }
     else state.notes.push({ ...note, body })
@@ -231,10 +290,13 @@ export async function deleteNote (id) {
   const isOpen = !!ed && ed.id === id
   if (isOpen) {
     if (timer) { clearTimeout(timer); timer = null }
-    while (saving) await saving
+    // Solo se espera a que acabe: si ese guardado falla lo dice quien lo pidió, y se borra igual.
+    while (saving) await saving.catch(() => {})
   }
+  if (isOpen && !id) dropDraft(profile, ed.key)
   if (id) {
     await removeNote(id)
+    dropDraft(profile, id)
     state.notes = state.notes.filter((n) => n.id !== id)
   }
   if (isOpen) openFirst()
